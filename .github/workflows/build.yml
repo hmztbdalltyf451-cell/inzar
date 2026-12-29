@@ -29,19 +29,6 @@ jobs:
           test -f project.zip || { echo "project.zip is missing"; exit 1; }
           unzip -t project.zip
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
       - name: Extract project
         shell: bash
         run: |
@@ -49,6 +36,18 @@ jobs:
           unzip -q project.zip -d app
           test -f app/pubspec.yaml || { echo "pubspec.yaml was not found at the ZIP root"; exit 1; }
           test -f app/lib/main.dart || { echo "lib/main.dart is missing"; exit 1; }
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
 
       - name: Generate Android platform scaffold
         shell: bash
