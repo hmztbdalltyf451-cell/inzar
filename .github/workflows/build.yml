@@ -1,0 +1,110 @@
+name: Build ALJESI GUARD APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "project.zip"
+      - ".github/workflows/build.yml"
+  pull_request:
+    paths:
+      - "project.zip"
+      - ".github/workflows/build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify project archive
+        shell: bash
+        run: |
+          test -f project.zip || { echo "project.zip is missing"; exit 1; }
+          unzip -t project.zip
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Extract project
+        shell: bash
+        run: |
+          mkdir -p app
+          unzip -q project.zip -d app
+          test -f app/pubspec.yaml || { echo "pubspec.yaml was not found at the ZIP root"; exit 1; }
+          test -f app/lib/main.dart || { echo "lib/main.dart is missing"; exit 1; }
+
+      - name: Generate Android platform scaffold
+        shell: bash
+        run: |
+          flutter create \
+            --platforms=android \
+            --org com.aljesi \
+            --project-name aljesi_guard \
+            --no-pub \
+            android_scaffold
+          mkdir -p app/android
+          cp -R android_scaffold/android/. app/android/
+          mkdir -p app/android/app/src/main/kotlin/com/aljesi/aljesi_guard
+          cat > app/android/app/src/main/kotlin/com/aljesi/aljesi_guard/MainActivity.kt <<'EOF'
+          package com.aljesi.aljesi_guard
+
+          import io.flutter.embedding.android.FlutterFragmentActivity
+
+          class MainActivity : FlutterFragmentActivity()
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("app/android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text()
+          content = content.replace('android:label="aljesi_guard"', 'android:label="ALJESI GUARD"')
+          manifest.write_text(content)
+          gradle = Path("app/android/app/build.gradle")
+          if gradle.exists():
+              content = gradle.read_text()
+              content = content.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
+              gradle.write_text(content)
+          gradle_kts = Path("app/android/app/build.gradle.kts")
+          if gradle_kts.exists():
+              content = gradle_kts.read_text()
+              content = content.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
+              gradle_kts.write_text(content)
+          PY
+
+      - name: Resolve packages and generate launcher icon
+        working-directory: app
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+
+      - name: Analyze Dart source
+        working-directory: app
+        run: flutter analyze
+
+      - name: Build release APK
+        working-directory: app
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aljesi-guard-android-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
